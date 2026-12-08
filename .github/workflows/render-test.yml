@@ -8,14 +8,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Blender
+      - name: Install Dependencies and Download Blender
         run: |
-          sudo apt-get update
-          sudo apt-get install -y blender ffmpeg
-
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb wget
+          wget -q --timeout=600 https://download.blender.org/release/Blender3.6/blender-3.6.19-linux-x64.tar.xz
+          tar -xf blender-3.6.19-linux-x64.tar.xz
+          
       - name: Run render script
         run: |
-          blender --background --python render_scene.py
+          xvfb-run -a ./blender-3.6.19-linux-x64/blender --background --python render_scene.py
 
       - name: Upload MP4
         uses: actions/upload-artifact@v4
