@@ -1,25 +1,97 @@
+
 name: Render In This Town
+
 on:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   render:
     runs-on: ubuntu-22.04
     timeout-minutes: 180
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender ffmpeg espeak-ng unzip
-          python -m pip install edge-tts
+          sudo apt-get install -y \
+            blender \
+            ffmpeg \
+            espeak-ng \
+            unzip \
+            python3-pip
+
+          python3 -m pip install edge-tts
+
+      - name: Check ZIP file
+        run: |
+          echo "Checking project ZIP..."
+          ls -lah *.zip
+          test -f in-this-town-video-fixed.zip
+
       - name: Extract project
-        run: unzip -q in-this-town-video.zip -d extracted
+        run: |
+          mkdir -p extracted
+          unzip -q in-this-town-video-fixed.zip -d extracted
+
+          echo "Extracted files:"
+          find extracted -maxdepth 3 -type f | head -100
+
+      - name: Locate project
+        run: |
+          RENDER_SCRIPT=$(find extracted -type f \
+            -path '*/scripts/render.sh' | head -1)
+
+          if [ -z "$RENDER_SCRIPT" ]; then
+            echo "ERROR: scripts/render.sh not found"
+            exit 1
+          fi
+
+          PROJECT_DIR="${RENDER_SCRIPT%/scripts/render.sh}"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Check configuration
+        run: |
+          test -f "$PROJECT_DIR/examples/mayor-controls-town.json"
+          test -f "$PROJECT_DIR/scripts/render.sh"
+
       - name: Render MP4
         run: |
-          cd extracted/in-this-town-video
-          bash scripts/render.sh examples/mayor-controls-town.json
-      - uses: actions/upload-artifact@v4
+          cd "$PROJECT_DIR"
+
+          chmod +x scripts/render.sh
+
+          bash scripts/render.sh \
+            examples/mayor-controls-town.json
+
+      - name: Find rendered video
+        run: |
+          echo "Searching for MP4..."
+
+          find "$PROJECT_DIR" -type f -name '*.mp4'
+
+          VIDEO=$(find "$PROJECT_DIR/output" \
+            -type f -name '*.mp4' | head -1)
+
+          if [ -z "$VIDEO" ]; then
+            echo "ERROR: No MP4 video was generated"
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/final-video"
+          cp "$VIDEO" "$GITHUB_WORKSPACE/final-video/final.mp4"
+
+      - name: Upload final MP4
+        uses: actions/upload-artifact@v4
         with:
           name: in-this-town-mp4
-          path: extracted/in-this-town-video/output/final.mp4
+          path: final-video/final.mp4
           if-no-files-found: error
+          retention-days: 7
