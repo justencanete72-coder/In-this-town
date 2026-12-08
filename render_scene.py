@@ -25,7 +25,9 @@ bpy.ops.object.light_add(type='SUN', location=(5, 5, 10))
 
 # 5. Settings ng Video (10 seconds, 30fps = 300 frames)
 scene = bpy.context.scene
-scene.render.engine = 'BLENDER_EEVEE'  # ITO ANG INIYOS NATIN (Walang _NEXT)
+scene.render.engine = 'CYCLES' # Ginawa nating CYCLES para iwas crash
+scene.cycles.samples = 16      # Mabilis na render (16 samples lang)
+
 scene.render.resolution_x = 640
 scene.render.resolution_y = 360
 scene.render.fps = 30
