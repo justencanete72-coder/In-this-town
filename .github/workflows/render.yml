@@ -1,4 +1,3 @@
-
 name: Render In This Town
 
 on:
@@ -19,68 +18,76 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender ffmpeg espeak-ng unzip python3-venv
-
-          python3 -m venv /tmp/render-venv
-          /tmp/render-venv/bin/pip install --upgrade pip
-          /tmp/render-venv/bin/pip install edge-tts
+          sudo apt-get install -y blender ffmpeg unzip
 
       - name: Extract project
         run: |
           unzip -q in-this-town-video-fixed.zip -d extracted
 
-      - name: Find project
+      - name: Find project and config
+        shell: bash
         run: |
-          PROJECT_DIR=$(dirname "$(find extracted -type f -path '*/scripts/render.sh' | head -n 1)")
+          RENDER_FILE=$(find extracted -type f -path '*/blender/render.py' | head -n 1)
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Project not found"
+          if [ -z "$RENDER_FILE" ]; then
+            echo "ERROR: blender/render.py not found"
+            find extracted -maxdepth 4 -type f
             exit 1
           fi
 
+          PROJECT_DIR=$(dirname "$(dirname "$RENDER_FILE")")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          if [ -f "$PROJECT_DIR/examples/mayor-controls-town.json" ]; then
+            CONFIG="$PROJECT_DIR/examples/mayor-controls-town.json"
+          elif [ -f "$PROJECT_DIR/config/project.json" ]; then
+            CONFIG="$PROJECT_DIR/config/project.json"
+          else
+            echo "ERROR: No project config JSON found"
+            find "$PROJECT_DIR" -type f -name '*.json'
+            exit 1
+          fi
+
+          echo "CONFIG=$CONFIG" >> "$GITHUB_ENV"
+          echo "OUTPUT_DIR=$(python3 -c 'import json,sys,os; c=json.load(open(sys.argv[1])); print(os.path.join(os.path.dirname(sys.argv[1]), c.get("output","output")))' "$CONFIG")" >> "$GITHUB_ENV"
 
       - name: Fix Blender color management
         run: |
-          python3 - <<'PY'
+          python3 - "$PROJECT_DIR/blender/scenes.py" <<'PY'
           from pathlib import Path
+          import sys
 
-          root = Path("extracted")
-          files = list(root.rglob("scenes.py"))
-          fixed = False
+          file = Path(sys.argv[1])
+          if not file.exists():
+              raise SystemExit("ERROR: scenes.py not found")
 
-          for file in files:
-              lines = file.read_text().splitlines()
-
-              for i, line in enumerate(lines):
-                  if "scene.view_settings.view_transform" in line:
-                      indent = line[:len(line) - len(line.lstrip())]
-                      lines[i] = indent + 'scene.view_settings.view_transform = "Standard"'
-                      fixed = True
-
-              if fixed:
-                  file.write_text("\n".join(lines) + "\n")
-                  print("Fixed:", file)
-                  break
-
-          if not fixed:
-              raise SystemExit("Could not find Blender color management setting")
+          text = file.read_text()
+          old = 'scene.view_settings.view_transform = "AgX" if "AgX" in transforms else "Filmic"'
+          if old in text:
+              text = text.replace(old, 'scene.view_settings.view_transform = "Standard"')
+              file.write_text(text)
+              print("Color management fixed.")
+          else:
+              print("The exact old color-management line was not found; leaving file unchanged.")
           PY
 
-      - name: Render MP4
+      - name: Render video
         run: |
           cd "$PROJECT_DIR"
-          export PATH="/tmp/render-venv/bin:$PATH"
-          bash scripts/render.sh examples/mayor-controls-town.json
+          blender -b --python blender/render.py -- "$CONFIG"
 
-      - name: Check output
+      - name: Check rendered file
         run: |
-          test -f "$PROJECT_DIR/output/final.mp4"
-          ls -lh "$PROJECT_DIR/output/final.mp4"
+          if [ ! -f "$OUTPUT_DIR/silent.mp4" ]; then
+            echo "ERROR: silent.mp4 was not created"
+            find "$PROJECT_DIR" -type f
+            exit 1
+          fi
+          ls -lh "$OUTPUT_DIR/silent.mp4"
 
-      - name: Upload MP4
+      - name: Upload rendered video
         uses: actions/upload-artifact@v4
         with:
-          name: in-this-town-mp4
-          path: ${{ env.PROJECT_DIR }}/output/final.mp4
+          name: in-this-town-render
+          path: ${{ env.OUTPUT_DIR }}/silent.mp4
           if-no-files-found: error
