@@ -1,6 +1,6 @@
 name: Render 10s Test
 on:
-  workflow_dispatch:  # Manu-manong pag-trigger, may button sa phone
+  workflow_dispatch:
 
 jobs:
   render:
@@ -8,22 +8,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Blender runtime libs
+      - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            xvfb libgl1 libegl1 libxrender1 libxxf86vm1 libxfixes3 libxi6 \
-            libxkbcommon0 libsm6 libice6
-
-      - name: Download Blender 4.4
-        run: |
-          wget -q https://download.blender.org/release/Blender4.4/blender-4.4.3-linux-x64.tar.xz
-          tar -xf blender-4.4.3-linux-x64.tar.xz
-          echo "BLENDER=$(pwd)/blender-4.4.3-linux-x64/blender" >> $GITHUB_ENV
+          sudo apt-get install -y blender ffmpeg
 
       - name: Run render script
         run: |
-          xvfb-run -a $BLENDER --background --python render_scene.py
+          blender --background --python render_scene.py
 
       - name: Upload MP4
         uses: actions/upload-artifact@v4
