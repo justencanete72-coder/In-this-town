@@ -19,79 +19,68 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            blender \
-            ffmpeg \
-            espeak-ng \
-            unzip \
-            python3-pip
+          sudo apt-get install -y blender ffmpeg espeak-ng unzip python3-venv
 
-          python3 -m pip install edge-tts
-
-      - name: Check ZIP file
-        run: |
-          echo "Checking project ZIP..."
-          ls -lah *.zip
-          test -f in-this-town-video-fixed.zip
+          python3 -m venv /tmp/render-venv
+          /tmp/render-venv/bin/pip install --upgrade pip
+          /tmp/render-venv/bin/pip install edge-tts
 
       - name: Extract project
         run: |
-          mkdir -p extracted
           unzip -q in-this-town-video-fixed.zip -d extracted
 
-          echo "Extracted files:"
-          find extracted -maxdepth 3 -type f | head -100
-
-      - name: Locate project
+      - name: Find project
         run: |
-          RENDER_SCRIPT=$(find extracted -type f \
-            -path '*/scripts/render.sh' | head -1)
+          PROJECT_DIR=$(dirname "$(find extracted -type f -path '*/scripts/render.sh' | head -n 1)")
 
-          if [ -z "$RENDER_SCRIPT" ]; then
-            echo "ERROR: scripts/render.sh not found"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Project not found"
             exit 1
           fi
 
-          PROJECT_DIR="${RENDER_SCRIPT%/scripts/render.sh}"
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
 
-      - name: Check configuration
+      - name: Fix Blender color management
         run: |
-          test -f "$PROJECT_DIR/examples/mayor-controls-town.json"
-          test -f "$PROJECT_DIR/scripts/render.sh"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("extracted")
+          files = list(root.rglob("scenes.py"))
+          fixed = False
+
+          for file in files:
+              lines = file.read_text().splitlines()
+
+              for i, line in enumerate(lines):
+                  if "scene.view_settings.view_transform" in line:
+                      indent = line[:len(line) - len(line.lstrip())]
+                      lines[i] = indent + 'scene.view_settings.view_transform = "Standard"'
+                      fixed = True
+
+              if fixed:
+                  file.write_text("\n".join(lines) + "\n")
+                  print("Fixed:", file)
+                  break
+
+          if not fixed:
+              raise SystemExit("Could not find Blender color management setting")
+          PY
 
       - name: Render MP4
         run: |
           cd "$PROJECT_DIR"
+          export PATH="/tmp/render-venv/bin:$PATH"
+          bash scripts/render.sh examples/mayor-controls-town.json
 
-          chmod +x scripts/render.sh
-
-          bash scripts/render.sh \
-            examples/mayor-controls-town.json
-
-      - name: Find rendered video
+      - name: Check output
         run: |
-          echo "Searching for MP4..."
+          test -f "$PROJECT_DIR/output/final.mp4"
+          ls -lh "$PROJECT_DIR/output/final.mp4"
 
-          find "$PROJECT_DIR" -type f -name '*.mp4'
-
-          VIDEO=$(find "$PROJECT_DIR/output" \
-            -type f -name '*.mp4' | head -1)
-
-          if [ -z "$VIDEO" ]; then
-            echo "ERROR: No MP4 video was generated"
-            exit 1
-          fi
-
-          mkdir -p "$GITHUB_WORKSPACE/final-video"
-          cp "$VIDEO" "$GITHUB_WORKSPACE/final-video/final.mp4"
-
-      - name: Upload final MP4
+      - name: Upload MP4
         uses: actions/upload-artifact@v4
         with:
           name: in-this-town-mp4
-          path: final-video/final.mp4
+          path: ${{ env.PROJECT_DIR }}/output/final.mp4
           if-no-files-found: error
-          retention-days: 7
